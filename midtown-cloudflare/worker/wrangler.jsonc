@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "midtown-trivia",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": { "WEB_ORIGIN": "https://YOUR-USERNAME.github.io" },
+  "durable_objects": { "bindings": [{ "name": "TRIVIA", "class_name": "Trivia" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Trivia"] }]
+}
