@@ -31,9 +31,21 @@ function openSocket(){const code=room,t=token;const ws=new WebSocket(apiURL('/ap
 let fetching=false, displayedQuestionId=null;function acceptState(s){if(s.code!==room||!['hostRoom','playerRoom'].includes(mode))return;if(roomState&&s.serverNow<roomState.serverNow)return;roomState={...s,received:performance.now()};renderRoom(s)}
 async function refresh(){if(fetching)return;fetching=true;const code=room;try{const s=await api('/api/rooms/'+code);if(code===room)acceptState(s)}catch(e){notice(e.message);if(e.message.includes('Room not found')||e.message.includes('Join this room first')){sessionStorage.removeItem('room:'+code);joinForm(code)}}finally{fetching=false}}
 function board(s){return `<div class="board">${s.players.length?s.players.map((p,i)=>`<div class="rank"><strong>${String(i+1).padStart(2,'0')}</strong><span>${esc(p.name)}</span><strong>${p.score.toLocaleString()}</strong></div>`).join(''):'<p>No players yet.</p>'}</div>`}
+function lobbyNameplate(code, name) {
+  // The room code supplies a fresh cast each game, stable on every device.
+  let hash = 2166136261;
+  for (const character of code + ':' + name) {
+    hash = Math.imul(hash ^ character.codePointAt(0), 16777619) >>> 0;
+  }
+  const avatar = '<i aria-hidden="true" class="tv-avatar tone-' + (hash % 4) +
+    ' case-' + ((hash >>> 8) % 3) + ' face-' + ((hash >>> 16) % 4) +
+    '"><i class="aerial"></i><i class="screen"><i class="eyes"></i><i class="mouth"></i></i></i>';
+  return '<li class="nameplate">' + avatar + '<strong>' + esc(name) + '</strong></li>';
+}
+
 function renderRoom(s){const host=s.host,phase=s.phase;displayedQuestionId=s.question?.id;const key=JSON.stringify([phase,s.index,s.paused,s.players,s.me?.choice,s.joined,s.submitted]);if(signature===key){updateMeter(s.remaining,phase==='reveal'?s.revealSeconds:s.seconds);return}signature=key;
 const pause=btn(s.paused?'Resume':'Pause',s.paused?'control-resume':'control-pause');const controls=host?`<div class="toolbar">${pause}${btn(phase==='question'?'Reveal':'Leaderboard','control-advance')}${btn('Fullscreen','full')}${btn('End','control-end')}<span class="small">${s.submitted} / ${s.joined} answered</span></div>`:'';
-if(phase==='lobby'){frame(`<h2>${host?'Join the show':'You’re in!'}</h2>${host?`<div class="joinlayout"><div class="qr">${midtownQR(new URL(`?join=${s.code}`,location.href).href)}</div><div><p class="kicker">Room code</p><div class="roomcode">${s.code}</div><p>Scan the code or visit this site on your phone.</p></div></div>`:`<div class="roomcode">${s.code}</div><p>Welcome, ${esc(s.me?.name)}. Waiting for the host.</p>`}<p class="kicker">${s.joined} joined</p><div class="names">${s.players.map(p=>`<span>${esc(p.name)}</span>`).join('')}</div><div class="toolbar">${host?btn('Start game','control-start',true)+btn('Fullscreen','full'):''}${btn('Leave','home')}</div>`,'lobby',true);return}
+if(phase==='lobby'){frame(`<h2>${host?'Join the show':'You’re in!'}</h2>${host?`<div class="joinlayout"><div class="qr">${midtownQR(new URL(`?join=${s.code}`,location.href).href)}</div><div><p class="kicker">Room code</p><div class="roomcode">${s.code}</div><p>Scan the code or visit this site on your phone.</p></div></div>`:`<div class="roomcode">${s.code}</div><p>Welcome, ${esc(s.me?.name)}. Waiting for the host.</p>`}<p class="kicker">${s.joined} joined</p><ul class="lobby-roster" aria-label="Joined players" tabindex="0">${s.players.map(p=>lobbyNameplate(s.code,p.name)).join('')}</ul><div class="toolbar">${host?btn('Start game','control-start',true)+btn('Fullscreen','full'):''}${btn('Leave','home')}</div>`,'lobby',true);return}
 if(phase==='question'||phase==='reveal'){game(s.question,s.index,s.total,phase,s.remaining,phase==='question'?s.seconds:s.revealSeconds,controls,!host,s.me?.choice??null,s.paused);return}
 frame(`<h2>${phase==='finished'?'Final standings':'The standings'}</h2>${board(s)}<div class="toolbar">${host&&phase==='leaderboard'?btn('Next question','control-advance',true)+btn('End game','control-end'):''}${host&&phase==='finished'?btn('Download response report','report',true):''}${phase==='finished'?btn('Home','home'):''}</div>`,'lobby',true)}
 async function download(path,name,headers={}){const r=await fetch(apiURL(path),{headers:{'X-Session':token,...headers}});if(!r.ok)throw Error((await r.json()).error);const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
