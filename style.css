@@ -130,3 +130,5 @@
 @media (max-width: 650px) {
   .nameplate { min-width: 0; gap: .45em; }
 }
+.nameplate strong { font-size: clamp(1.25rem, 2.6vw, 2.5rem); }
+.modegrid > .mode { box-sizing: border-box; align-self: stretch; width: 100%; }
