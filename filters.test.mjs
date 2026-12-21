@@ -31,3 +31,25 @@ test('Tournament setup and estimate form honor saved and locked answers',()=>{
  s.me.locked=true;ui.finale(s,'');assert.doesNotMatch(html,/id="estimate"/);
  s.phase='reveal';s.estimates=[{name:'Player',value:0}];ui.finale(s,'');assert.match(html,/Player · 0/);
 });
+
+test('Category board preview, search, multiple picks, cancellation and specialty choice',async()=>{
+ const src=readFileSync(new URL('./cards.js',import.meta.url),'utf8');
+ const elements={},tabs=['collection','topic'].map(kind=>({dataset:{kind},setAttribute(){}}));
+ const node=()=>({children:[],dataset:{},setAttribute(){},append(x){this.children.push(x)},replaceChildren(...xs){this.children=xs}});
+ const box={setAttribute(){},querySelector:k=>elements[k]??=node(),querySelectorAll:()=>tabs,showModal(){this.open=true},close(){this.open=false}};
+ const doc={body:node(),createElement:k=>k==='dialog'?box:node()};
+ const api=async()=>['One','Two','Three'].map(name=>({name,count:4,levels:{Moderate:4}}));
+ const open=Function('document','Option','api','filters','esc','mode','refreshOptions',src+';return openCards')(doc,class{constructor(label,value,d,selected){Object.assign(this,{value,selected})}},api,()=>({collection:'All',topic:'All'}),String,'casual',()=>{});
+ const f={key:{value:'key'},collection:node(),topic:node(),bank:node()};
+ await open({elements:f});
+ const grid=elements['.card-grid'],search=elements.input;
+ grid.children[0].onfocus();assert.match(elements['.card-preview'].innerHTML,/Moderate/);
+ grid.children[0].onclick();search.value='two';search.oninput();
+ assert.equal(grid.children.length,1);grid.children[0].onclick();
+ await tabs[1].onclick();grid.children[2].onclick();elements['[data-apply]'].onclick();
+ const picks=k=>f[k].children.filter(x=>x.selected).map(x=>x.value);
+ assert.deepEqual(picks('collection'),['One','Two']);assert.deepEqual(picks('topic'),['Three']);
+ await open({elements:f});elements['[data-cancel]'].onclick();assert.deepEqual(picks('topic'),['Three']);
+ await open({id:'championship',elements:f});grid.children[1].onclick();elements['[data-apply]'].onclick();
+ assert.deepEqual(picks('bank'),['Two']);
+});
