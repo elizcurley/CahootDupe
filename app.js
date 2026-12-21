@@ -32,10 +32,25 @@ function releaseTVScreen() {
 
 document.addEventListener('visibilitychange', keepTVAwake);
 function reset(){releaseTVScreen();clearInterval(poller);clearInterval(clock);clearInterval(roomClock);clearTimeout(reconnect);if(socket){socket.onclose=null;socket.close();socket=null}poller=clock=roomClock=null;roomState=null;signature='';document.body.classList.remove('player')}
+function tournamentInfo(s){
+ const t=s.tournament;
+ if(!t?.format)return '';
+ const title=t.format==='standing'?'Last Player Standing':'Head-to-head bracket';
+ const rules=t.format==='standing'?`${t.lives} lives. A wrong or missing answer costs one life. If everyone would be out, replay with a fresh question. After the bank runs out, most lives wins. Eliminated players can vote for fun.`:
+ 'Random draw with first-round byes. Each pair plays the same three questions. Winners advance. A missed answer earns zero.';
+ return `<p><strong>${title} · ${esc(t.bank)}</strong></p>`+(s.phase==='lobby'?`<p>${rules} Ties go to the closest estimate. Missing estimates rank last. Equal distances or all missing favor earlier lobby join order. Rejoin on the same device. The timer continues while disconnected.</p>`:'');
+}
+function drawBoard(t){
+ return `<h3>Stage ${t.stage} · ${t.round===4?'Tiebreaker':'Question '+t.round+' of 3'}</h3>
+ ${t.byes.length?'<p>Advance by bye · '+t.byes.map(esc).join(', ')+'</p>':''}
+ ${t.matches.map(m=>`<p>${m.sides.map(x=>esc(x.name)+' ('+x.points+')').join(' vs ')} · ${m.winner?esc(m.winner)+' advances, '+esc(m.sides.find(x=>x.name!==m.winner).name)+' out':t.round>=3?'Estimate next':'In play'}</p>`).join('')}`;
+}
 function tournamentSetup(){
   reset();mode='tournament';
-  frame(`${btn('← Home','home')}<h2>Points Championship</h2>
+  frame(`${btn('← Home','home')}<h2>Tournament</h2>
     <form class="setup" id="championship">
+    ${field('Format','<select name="format"><option value="points">Points Championship</option><option value="standing">Last Player Standing</option><option value="bracket">Head-to-head bracket</option></select>')}
+    <label class="field" style="display:none" hidden>Starting lives<input type="number" name="lives" value="3" min="1" max="10" disabled></label>
     ${field('Host or admin key',`<input type="password" name="key" required value="${esc(adminKey)}">`)}
     ${btn('Load specialty banks','load-specialties')}
     ${field('Tournament bank','<select required name="bank"><option value="">Load banks first</option></select>')}
@@ -46,7 +61,7 @@ function tournamentSetup(){
     ${field('Reveal seconds','<input type="number" name="reveal" min="3" max="60" required value="10">')}
     <label><input type="checkbox" name="mercy"> Four-point mercy in Champion tier after at least 20 total rounds</label>
     <button class="primary">Open tournament lobby</button></form>
-    <p>Each bank also needs three overtime questions and one numerical estimate. The host advances after standings.</p>`,'',true);
+    <p id="format-help">Each bank also needs three overtime questions and one numerical estimate. The host advances after standings.</p>`,'',true);
 }
 function finale(s,controls){
   const open=s.phase==='question',can=s.me?.eligible&&!s.paused&&!s.me.locked;
@@ -114,7 +129,7 @@ function connect(code,t,host){reset();room=code;token=t;mode=host?'hostRoom':'pl
 function openSocket(){const code=room,t=token;const ws=new WebSocket(apiURL('/api/rooms/'+code+'/socket').replace(/^http/,'ws'));socket=ws;ws.onopen=()=>ws.send(JSON.stringify({type:'auth',token:t}));ws.onmessage=e=>{if(socket!==ws)return;try{acceptState(JSON.parse(e.data))}catch{}};ws.onclose=()=>{if(socket!==ws)return;socket=null;reconnect=setTimeout(openSocket,2000);refresh()};ws.onerror=()=>ws.close()}
 let fetching=false, displayedQuestionId=null;function acceptState(s){if(s.code!==room||!['hostRoom','playerRoom'].includes(mode))return;if(roomState&&s.serverNow<roomState.serverNow)return;roomState={...s,received:performance.now()};renderRoom(s)}
 async function refresh(){if(fetching)return;fetching=true;const code=room;try{const s=await api('/api/rooms/'+code);if(code===room)acceptState(s)}catch(e){notice(e.message);if(e.message.includes('Room not found')||e.message.includes('Join this room first')){sessionStorage.removeItem('room:'+code);localStorage.removeItem('room:'+code);joinForm(code)}}finally{fetching=false}}
-function board(s){return `<div class="board">${s.players.length?s.players.map((p,i)=>`<div class="rank"><strong>${String(i+1).padStart(2,'0')}</strong><span>${esc(p.name)}</span><strong>${p.score.toLocaleString()}</strong></div>`).join(''):'<p>No players yet.</p>'}</div>`}
+function board(s){if(s.tournament?.matches)return drawBoard(s.tournament);return `<div class="board">${s.players.length?s.players.map((p,i)=>`<div class="rank"><strong>${String(i+1).padStart(2,'0')}</strong><span>${esc(p.name)}</span><strong>${p.lives===undefined?p.score.toLocaleString():p.lives?p.lives+" ♥":"Out"}</strong></div>`).join(''):'<p>No players yet.</p>'}</div>`}
 function lobbyNameplate(code, name) {
   // The room code supplies a fresh cast each game, stable on every device.
   let hash = 2166136261;
@@ -132,12 +147,12 @@ function audienceResults(counts){
  return '<div class="statusline">Audience · '+total+' votes'+(total?' · '+counts.map((v,i)=>'ABCD'[i]+' '+Math.round(100*v/total)+'%').join(' · '):'')+'</div>';
 }
 function renderRoom(s){const host=s.host,phase=s.phase;displayedQuestionId=s.question?.id;const key=JSON.stringify([phase,s.index,s.paused,s.players,s.vote,s.me?.choice,s.joined,s.host?s.submitted:null]);if(signature===key){updateMeter(s.remaining,phase==='reveal'?s.revealSeconds:s.seconds);return}signature=key;
-const pause=btn(s.paused?'Resume':'Pause',s.paused?'control-resume':'control-pause');const controls=host?`<div class="toolbar">${pause}${btn(phase==='question'?'Reveal':s.autoplay?'Next question':'Leaderboard','control-advance')}${btn('Fullscreen','full')}${btn('End','control-end')}<span class="small">${s.submitted} / ${s.tournament?.finalists??s.joined} answered</span></div>`:'';
-if(phase==='lobby'){frame(`${s.tournament?`<p><strong>Points Championship · ${esc(s.tournament.bank)}</strong> · ${s.total} rounds · 1 point per correct answer. Uncatchable leads win. ${s.tournament.mercy?'Four-point mercy applies in Champion after 20 total rounds.':''} Tied leaders play up to three overtime rounds, then closest estimate wins. Missing estimates rank last. Equal distances or all missing go to the earliest finalist in the join order shown below.</p>`:''}<h2>${host?'Join the show':'You’re in!'}</h2>${host?`<div class="joinlayout"><div class="qr">${midtownQR(new URL(`?join=${s.code}`,location.href).href)}</div><div><p class="kicker">Room code</p><div class="roomcode">${s.code}</div><p>Scan the code or visit this site on your phone.</p></div></div>`:`<div class="roomcode">${s.code}</div><p>${s.spectator?'Audience voter connected.':'Welcome, '+esc(s.me?.name)+'.'} Waiting for the host.</p>`}<p class="kicker">${s.joined} joined</p><ul class="lobby-roster" aria-label="Joined players" tabindex="0">${s.players.map(p=>lobbyNameplate(s.code,p.name)).join('')}</ul><div class="toolbar">${host?btn('Start game','control-start',true)+btn('Fullscreen','full'):''}${btn('Leave','home')}</div>`,'lobby',true);return}
+const pause=btn(s.paused?'Resume':'Pause',s.paused?'control-resume':'control-pause');const controls=host?`<div class="toolbar">${pause}${btn(phase==='question'?'Reveal':s.tournament?.result?'Standings':s.autoplay?'Next question':'Leaderboard','control-advance')}${btn('Fullscreen','full')}${btn('End','control-end')}<span class="small">${s.submitted} / ${s.tournament?.finalists??s.joined} answered</span></div>`:'';
+if(phase==='lobby'){frame(`${s.tournament?.format?tournamentInfo(s):s.tournament?`<p><strong>Points Championship · ${esc(s.tournament.bank)}</strong> · ${s.total} rounds · 1 point per correct answer. Uncatchable leads win. ${s.tournament.mercy?'Four-point mercy applies in Champion after 20 total rounds.':''} Tied leaders play up to three overtime rounds, then closest estimate wins. Missing estimates rank last. Equal distances or all missing go to the earliest finalist in the join order shown below.</p>`:''}<h2>${host?'Join the show':'You’re in!'}</h2>${host?`<div class="joinlayout"><div class="qr">${midtownQR(new URL(`?join=${s.code}`,location.href).href)}</div><div><p class="kicker">Room code</p><div class="roomcode">${s.code}</div><p>Scan the code or visit this site on your phone.</p></div></div>`:`<div class="roomcode">${s.code}</div><p>${s.spectator?'Audience voter connected.':'Welcome, '+esc(s.me?.name)+'.'} Waiting for the host.</p>`}<p class="kicker">${s.joined} joined</p><ul class="lobby-roster" aria-label="Joined players" tabindex="0">${s.players.map(p=>lobbyNameplate(s.code,p.name)).join('')}</ul><div class="toolbar">${host?btn('Start game','control-start',true)+btn('Fullscreen','full'):''}${btn('Leave','home')}</div>`,'lobby',true);return}
 if(phase==='question'||phase==='reveal'){if(s.question.role==='estimate')return finale(s,controls);
-if(s.tournament)s.question={...s.question,collection:s.question.role==='overtime'?'Overtime '+(s.index-s.total)+' of 3':s.question.tier};
-game(s.question,s.index,s.index>s.total?null:s.total,phase,s.remaining,phase==='question'?s.seconds:s.revealSeconds,controls+(s.audienceCounts?audienceResults(s.audienceCounts):phase==='question'&&!host?'<p class="small">'+(s.me?.eligible===false?'Watching this round':s.spectator?'Audience vote · change until closed':s.policy==='revisable'?'Change your answer until closed':'First answer locks')+'</p>':''),!host&&(s.spectator||s.me?.eligible!==false),s.spectator?s.vote:s.me?.choice??null,s.paused);return}
-frame(`${s.tournament?.result?`<h2>Champion · ${esc(s.tournament.result.winner)}</h2><p>${esc(s.tournament.result.reason)}</p>`:s.tournament?'<p>Points Championship · '+esc(s.tournament.bank)+'</p>':''}<h2>${phase==='finished'?'Final standings':'The standings'}</h2>${board(s)}<div class="toolbar">${host&&phase==='leaderboard'?btn('Next question','control-advance',true)+btn('End game','control-end'):''}${host&&phase==='finished'?btn('Download response report','report',true):''}${phase==='finished'?btn('Home','home'):''}</div>`,'lobby',true)}
+if(s.tournament)s.question={...s.question,collection:s.tournament.matches?'Stage '+s.tournament.stage+' · '+s.tournament.round+'/3':s.question.role==='reserve'?'Replacement':s.question.role==='overtime'?'Overtime '+(s.index-s.total)+' of 3':s.question.tier};
+game(s.question,s.index,s.index>s.total?null:s.total,phase,s.remaining,phase==='question'?s.seconds:s.revealSeconds,controls+(s.tournament?.format==='standing'&&s.me?'<p class="small">'+(s.players.find(p=>p.name===s.me.name)?.lives??0)+' lives left</p>':s.tournament?.matches&&s.me?'<p class="small">'+esc(s.tournament.matches.find(m=>m.sides.some(x=>x.name===s.me.name))?.sides.map(x=>x.name).join(' vs ')||(s.tournament.byes.includes(s.me.name)?'Bye · advancing':'Eliminated · watching'))+'</p>':'')+(s.audienceCounts?audienceResults(s.audienceCounts):phase==='question'&&!host?'<p class="small">'+(s.spectator?'Audience vote · change until closed':s.me?.eligible===false?'Watching this round':s.policy==='revisable'?'Change your answer until closed':'First answer locks')+'</p>':''),!host&&(s.spectator||s.me?.eligible!==false),s.spectator?s.vote:s.me?.choice??null,s.paused);return}
+frame(`${s.tournament?.result?`<h2>Champion · ${esc(s.tournament.result.winner)}</h2><p>${esc(s.tournament.result.reason)}</p>`:s.tournament?.format?tournamentInfo(s):s.tournament?'<p>Points Championship · '+esc(s.tournament.bank)+'</p>':''}<h2>${phase==='finished'?'Final standings':'The standings'}</h2>${s.tournament?.note?'<p>'+esc(s.tournament.note)+'</p>':''}${board(s)}<div class="toolbar">${host&&phase==='leaderboard'?btn(s.tournament?.result?'Finish':s.tournament?.matches&&s.tournament.round===3&&!s.tournament.matches.some(m=>!m.winner)?'Next stage':'Next question','control-advance',true)+btn('End game','control-end'):''}${host&&phase==='finished'?btn('Download response report','report',true):''}${phase==='finished'?btn('Home','home'):''}</div>`,'lobby',true)}
 async function download(path,name,headers={}){const r=await fetch(apiURL(path),{headers:{'X-Session':token,...headers}});if(!r.ok)throw Error((await r.json()).error);const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function adminLogin(){reset();mode='admin';frame(`<div>${btn('← Home','home')}</div><h2>Question bank</h2><form id="adminlogin" class="setup">${field('Admin key',`<input type="password" name="key" value="${esc(adminKey)}" required>`,true)}<button class="primary wide">Open question bank</button></form>`,'',true)}
 async function loadBank(){bank=await api('/api/admin/questions',undefined,auth());mode='bank';frame(`<div class="toolbar">${btn('← Home','home')}${btn('Add question','new',true)}${btn('Export CSV','bank-export')}${btn('Export responses','responses')}${btn('Item versions','versions')}${btn('Plan a batch','batch')}${btn('Item statistics','stats')}</div><h2>Question bank</h2><p>${bank.length} items · ${bank.filter(q=>q.status==='active').length} active · ${bank.filter(q=>q.status==='draft').length} draft</p>${bankTools()}`,'',true);selectedIds.clear();page=0;pending=null;listBank()}
@@ -205,6 +220,14 @@ app.addEventListener('change',e=>{
   if(e.target.closest('#bulkform')||e.target.closest('#importform'))clearPreview();
   if(e.target.closest('#bulkform') && e.target.name==='field')bulkValue();
 });
+app.addEventListener('change',e=>{
+ if(e.target.name!=='format'||e.target.form?.id!=='championship')return;
+ const f=e.target.form.elements,kind=e.target.value;
+ for(const [key,disabled] of Object.entries({mercy:kind!=='points',lives:kind!=='standing',progression:kind==='bracket',count:kind==='bracket'})){
+   f[key].disabled=disabled;f[key].closest('label').hidden=disabled;f[key].closest('label').style.display=disabled?'none':'';
+ }
+ $('#format-help').textContent=kind==='standing'?'Add one reserve and one estimate. Most lives wins at the question limit, with an estimate for ties.':kind==='bracket'?'Each stage needs three regular questions and one estimate. For five to eight players, load nine regular questions and three estimates.':'Add three overtime questions and one estimate.';
+});
 app.addEventListener('submit',async e=>{
   if(e.target.id!=='bulkform')return;
   e.preventDefault();
@@ -230,6 +253,14 @@ ${field('Question role',`<select name="question_role">${opts(['','regular','over
 ${field('Item family',`<input name="item_family" value="${esc(q.item_family)}">`)}
 ${field('Question',`<textarea name="question" required rows="3">${esc(q.question)}</textarea>`,true)}${'abcd'.split('').map(k=>field('Option '+k.toUpperCase(),`<input name="${k}" value="${esc(q[k])}">`)).join('')}${field('Correct letter A-D, or number for estimation (leave all four options empty)',`<input required name="correct" value="${esc(q.correct)}">`)}${field('Source URL / citation',`<input name="source" value="${esc(q.source)}">`)}${field('Explanation',`<textarea name="explanation" rows="3">${esc(q.explanation)}</textarea>`,true)}${field('Concept / fact fingerprint',`<input name="concept" value="${esc(q.concept)}">`)}${field('Cognitive demand',`<select name="cognitive_demand">${opts(['','Recognition','Recall','Inference','Application','Synthesis'],q.cognitive_demand)}</select>`)}${field('Distractor rationale',`<textarea name="distractor_rationale" rows="3">${esc(q.distractor_rationale)}</textarea>`,true)}${field('Verification note (source locator, reviewer, date)',`<textarea name="verification_note" rows="3">${esc(q.verification_note)}</textarea>`,true)}<button class="primary wide">Save item</button></form>`,'',true)}
 app.addEventListener('input',e=>{if(e.target.id==='search'){resetSelection()}});
+app.addEventListener('change',e=>{
+ if(e.target.name!=='format'||e.target.form?.id!=='championship')return;
+ const f=e.target.form.elements,kind=e.target.value;
+ for(const [key,disabled] of Object.entries({mercy:kind!=='points',lives:kind!=='standing',progression:kind==='bracket',count:kind==='bracket'})){
+   f[key].disabled=disabled;f[key].closest('label').hidden=disabled;f[key].closest('label').style.display=disabled?'none':'';
+ }
+ $('#format-help').textContent=kind==='standing'?'Add one reserve and one estimate. Most lives wins at the question limit, with an estimate for ties.':kind==='bracket'?'Each stage needs three regular questions and one estimate. For five to eight players, load nine regular questions and three estimates.':'Add three overtime questions and one estimate.';
+});
 app.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));try{if(f.id==='championship'){
  adminKey=d.key;delete d.key;sessionStorage.setItem('adminKey',adminKey);
  const r=await api('/api/rooms',{...d,mode:'tournament',mercy:!!d.mercy},auth());connect(r.code,r.token,true);
