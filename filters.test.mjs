@@ -22,10 +22,10 @@ test('refresh handles count metadata, a removed form and changing selections',as
 test('Tournament setup and estimate form honor saved and locked answers',()=>{
  const src=readFileSync(new URL('./app.js',import.meta.url),'utf8');
  let html;
- const ui=Function('frame',`let mode,adminKey=''; const $=()=>null,updateGuide=()=>{},esc=String,field=(label,x)=>x,reset=()=>{},btn=m=>m,meter=()=>'';
+ const ui=Function('frame',`let mode,adminKey=''; const $=()=>null,syncFormat=()=>{},updateGuide=()=>{},esc=String,field=(label,x)=>x,reset=()=>{},btn=m=>m,meter=()=>'';
  ${src.slice(src.indexOf('function tournamentSetup'),src.indexOf('function home()'))}
  return {tournamentSetup,finale}`)(x=>html=x);
- ui.tournamentSetup();assert.match(html,/min="20".*value="40"/);
+ ui.tournamentSetup();assert.match(html,/min="6".*value="40"/);
  const s={phase:'question',me:{eligible:true,choice:0},question:{question:'How many?'}};
  ui.finale(s,'');assert.match(html,/id="estimate"/);assert.match(html,/Saved · 0/);
  s.me.locked=true;ui.finale(s,'');assert.doesNotMatch(html,/id="estimate"/);
