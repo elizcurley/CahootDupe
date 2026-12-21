@@ -43,55 +43,47 @@ function setupGuide(f,kind){
  };
  const tournament=!!f.format,format=tournament?f.format.value:kind;
  const speed=f.scoring?.value==='speed',automatic=f.advance?.value==='auto'||f.autoplay?.checked;
- const details=[],add=(name,value)=>details.push([name,value]);
- const list=k=>Array.from(f[k].selectedOptions,o=>o.value==='All'?'All eligible':o.value).join(', ')||'All eligible';
- const count=f.count.value;
- if(tournament)add('Specialty bank',f.bank.value||'Choose a specialty bank to play');
- else{
-   add('Collections',list('collection'));add('Topics',list('topic'));add('Difficulty',f.difficulty.value);
-   add('Question order',f.preferUnplayed.checked?'Less-played first':'Random');
- }
- add('Length',format==='bracket'?(f.matchLength?.value||3)+' questions per matchup':count===''?'Enter a count':Number(count)===0?(format==='casual'?'Continuous marathon':'Entire eligible pool'):(tournament?'':'Up to ')+count+(format==='points'?' regulation questions':format==='standing'?' regular questions plus a reserve':' questions'));
- add('Timing',(f.seconds.value||'?')+'s to answer · '+(f.reveal.value||'?')+'s reveal');
- if(format==='casual'){
-   add('Breaks',Number(f.intermissionEvery.value)?(f.intermissionSeconds.value||'?')+'s every '+f.intermissionEvery.value+' questions':'Off');
+ const n=Number(f.count.value),seconds=f.seconds.value||'?',reveal=f.reveal.value||'?';
+ const timing=`${seconds}s to answer and ${reveal}s to reveal`;
+ const length=!f.count.value?'the selected questions':n?'up to '+n+' questions':format==='casual'?'continuously':'the full pool';
+ const advance=automatic?'auto-advance':'host control';
+ let ranges='',summary;
+ if(!tournament){
+   const picks=k=>Array.from(f[k].selectedOptions,o=>o.value).filter(v=>v!=='All');
+   const groups=picks('collection'),topics=picks('topic');
+   const scope=topics.length?topics.length===1?topics[0]:topics.length+' topics':groups.length?groups.length===1?groups[0]:groups.length+' collections':'all categories';
+   const pool=scope+(f.difficulty.value==='All'?'':' ('+f.difficulty.value+')');
+   const pauses=format==='casual'&&+f.intermissionEvery.value?` and a ${f.intermissionSeconds.value}s break every ${f.intermissionEvery.value} questions`:'';
+   summary=format==='casual'?`Play ${length} from ${pool} with ${timing}${pauses}.`:
+    `Play ${length} from ${pool} with ${speed?'speed scoring':'accuracy scoring'}, ${speed||f.policy.value==='immediate'?'locked':'revisable'} answers, ${advance} and ${timing}.`;
  }else{
-   add('Answers',speed||f.policy.value==='immediate'?'First answer locks':'Change until time runs out');
-   add('Next question',automatic?'Automatic after reveal':'Host advances after standings');
-   if(format==='host')add('Scoring',speed?'Accuracy + speed · up to 1,000 points':'Accuracy only · 1,000 per correct answer');
- }
- if(tournament){
-   if(format!=='bracket'){
-     const n=Number(count),stops=({balanced:[25,50,75,100],gradual:[40,70,90,100],advanced:[10,30,60,100]})[f.progression.value];
+   const bank=f.bank.value||'your selected bank';
+   if(format==='bracket'){
+     summary=`Play ${bank} one pair at a time with ${f.matchLength?.value||3} questions per matchup, ${f.seeding?.value==='manual'?'manual':'random'} seeding and ${timing}.`;
+   }else{
+     const progression=f.progression.value;
+     const stops=({balanced:[25,50,75,100],gradual:[40,70,90,100],advanced:[10,30,60,100]})[progression];
      let used=0;
-     if(n>=6){
-       const ranges=['Fan','Contender','Specialist','Champion'].map((name,i)=>{
-         const end=i===3?n:Math.min(n-3+i,Math.max(used+1,Math.round(n*stops[i]/100)));
-         const label=name+' '+(used+1)+(end===used+1?'':'–'+end);used=end;return label;
-       });
-       add('Question order',ranges.join(' · '));
-       add('Full timer estimate',Math.ceil(n*(+f.seconds.value + +f.reveal.value)/60)+' min before pauses and ties');
-     }
-   }else add('Draw',f.seeding?.value==='manual'?'Host sets seed order in lobby':'Random');
-   if(format==='standing')add('Starting lives',(f.lives.value||'Choose lives')+(f.skipMiss?.checked?' · skips cost nothing':' · skips cost a life'));
-   if(format==='points'){
-     add('Mercy rule',f.mercy.checked?(f.margin?.value||4)+'-point lead after '+(f.minimum?.value||20)+' questions and a completed Champion question':'Off');
-     add('Mathematical clinch',f.clinch?.checked?'End when the lead exceeds questions left':'Off');
+     if(n>=6)ranges=['Fan','Contender','Specialist','Champion'].map((name,i)=>{
+       const end=i===3?n:Math.min(n-3+i,Math.max(used+1,Math.round(n*stops[i]/100)));
+       const label=name+' '+(used+1)+(end===used+1?'':'–'+end);used=end;return label;
+     }).join(' · ');
+     const rules=format==='standing'?f.lives.value+' starting '+(f.lives.value==='1'?'life':'lives'):
+        [f.mercy.checked?(f.margin?.value||4)+'-point mercy':'',f.clinch?.checked?'early clinching':''].filter(Boolean).join(' and ')||'no early finish';
+     summary=`Play ${length} from ${bank} with ${progression} difficulty, ${rules} and ${timing}.`;
    }
-   add('Audience',f.audience?.checked?'Votes do not count toward scores':'Off');
-   add('Ties',(format==='standing'?'Most lives, then ':'Up to '+(f.overtime?.value??3)+' overtime, then ')+(f.attempts?.value||3)+' estimates maximum. Missing guesses rank last. Unresolved ties or no guesses use the pregame random draw.');
-   if(format==='bracket')add('Shared tiebreak pool','Fresh questions only. If a role runs out, move to the next tiebreaker.');
-
  }
- return {title:names[format],description:descriptions[format],details};
+ return {title:names[format],description:descriptions[format],summary,ranges};
 }
 function updateGuide(form){
  if(!form?.querySelector?.('.game-review'))return;
  const f=form.elements;
  if(f.scoring)f.policy.disabled=f.scoring.value==='speed';
- const {title,description,details}=setupGuide(f,mode);
+ const {description,summary,ranges}=setupGuide(f,mode);
  form.querySelector('.mode-intro').textContent=description;
- form.querySelector('.game-review').innerHTML='<h3>'+esc(title)+' · Settings</h3><dl>'+details.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
+ form.querySelector('.game-review').textContent=summary;
+ const breakdown=form.querySelector('#tier-ranges');
+ if(breakdown)breakdown.textContent=ranges;
 }
 function tournamentInfo(s){
  const t=s.tournament;
@@ -119,7 +111,7 @@ function tournamentSetup(){
     ${field('Length','<select name="preset"><option value="12">Quick Challenge · 12</option><option value="24">Standard · 24</option><option value="40" selected>Full Championship · 40</option><option value="custom">Custom · 6 or more</option></select>')}
     ${field('Scheduled questions','<input name="count" type="number" min="6" max="10000" value="40" required>')}
     ${field('Difficulty progression','<select name="progression"><option value="balanced">Balanced · equal time at each level</option><option value="gradual">Gradual · more familiar questions</option><option value="advanced">Advanced · more specialist questions</option></select>',true)}
-    <p class="wide small" id="tier-help">Fan · recognize the basics. Contender · tell similar details apart. Specialist · connect less familiar facts. Champion · reason through deeper clues. See exact question ranges below.</p>
+    <p class="wide small" id="tier-help">Fan · recognize the basics. Contender · tell similar details apart. Specialist · connect less familiar facts. Champion · reason through deeper clues. <strong id="tier-ranges" style="display:block"></strong></p>
     <label class="field" hidden>Questions per match<input name="matchLength" type="number" min="1" max="15" value="5" disabled required></label>
     <label class="field" hidden>Seeding<select name="seeding" disabled><option value="random">Random</option><option value="manual">Manual in lobby</option></select></label>
     ${field('Answer policy','<select name="policy"><option value="immediate">First answer locks</option><option value="revisable">Revise until close</option></select>')}

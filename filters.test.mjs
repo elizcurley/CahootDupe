@@ -59,13 +59,16 @@ test('Live settings match all five modes and exclude credentials and inactive ru
  const guide=Function(src.slice(src.indexOf('function setupGuide'),src.indexOf('function updateGuide'))+';return setupGuide')();
  const f=Object.fromEntries(Object.entries({key:'PRIVATE',seconds:'30',reveal:'10',count:'0',difficulty:'All',intermissionEvery:'15',intermissionSeconds:'60',policy:'revisable'}).map(([k,value])=>[k,{value}]));
  f.collection=f.topic={selectedOptions:[{value:'All'}]};f.preferUnplayed={checked:true};
- const read=kind=>JSON.stringify(guide(f,kind));
- assert.match(read('casual'),/Continuous marathon/);assert.match(read('casual'),/60s every 15/);
+ const read=kind=>{
+   const summary=guide(f,kind).summary;
+   assert.doesNotMatch(summary,/PRIVATE/);assert.equal(summary.split('.').length,2);return summary;
+ };
+ assert.match(read('casual'),/continuously/);assert.match(read('casual'),/60s break every 15/);
  f.scoring={value:'speed'};f.advance={value:'auto'};
- assert.match(read('host'),/First answer locks/);assert.match(read('host'),/Automatic after reveal/);
+ assert.match(read('host'),/locked answers/);assert.match(read('host'),/auto-advance/);
  delete f.scoring;delete f.advance;
  Object.assign(f,{format:{value:'points'},count:{value:'40'},mercy:{checked:true},progression:{value:'balanced'},bank:{value:''},lives:{value:'3'}});
- assert.match(read('tournament'),/4-point lead/);assert.doesNotMatch(read('tournament'),/PRIVATE/);
- f.format.value='standing';assert.match(read('tournament'),/Starting lives/);assert.doesNotMatch(read('tournament'),/Mercy/);
- f.format.value='bracket';assert.match(read('tournament'),/3 questions per matchup/);assert.doesNotMatch(read('tournament'),/Starting lives|Mercy|Balanced/);
+ assert.match(read('tournament'),/4-point mercy/);assert.match(guide(f,'tournament').ranges,/Champion 31–40/);
+ f.format.value='standing';assert.match(read('tournament'),/3 starting lives/);assert.doesNotMatch(read('tournament'),/mercy/);
+ f.format.value='bracket';assert.match(read('tournament'),/3 questions per matchup/);assert.doesNotMatch(read('tournament'),/starting lives|mercy|balanced/);
 });
