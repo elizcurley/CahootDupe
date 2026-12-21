@@ -13,3 +13,13 @@ dialog.category-board{box-sizing:border-box;position:fixed;inset:0;margin:auto;w
 .category-board .card-grid button[aria-pressed=true]{background:var(--gold)}
 .card-grid [aria-pressed=true] span:before{content:'✓ '}
 @media(max-width:700px){.category-board .card-tools{font-size:16px;gap:6px}.category-board button{padding:.45em}.card-preview{height:16vh}.card-grid{grid-template-columns:1fr}}
+.home .modegrid{grid-auto-rows:auto}
+.home .modegrid>.tournament-strip{grid-column:1/-1;min-height:0;padding:14px 20px 18px;align-items:center;justify-content:center;text-align:center;border-top:8px solid var(--garnet)}
+.tournament-strip strong{font-size:clamp(1.5rem,2.4vw,2.25rem);margin:0 0 5px}
+.setup .mode-intro{font:600 clamp(18px,1.5vw,26px)/1.4 var(--ui);margin:0;text-wrap:pretty}
+.game-review{background:var(--cream);color:var(--petrol);border:4px double var(--gold);padding:clamp(14px,2vw,24px);text-align:left;min-width:0}
+.game-review h3{color:var(--petrol);font:800 clamp(22px,2vw,32px) var(--display);margin:0 0 12px}
+.game-review dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));gap:12px 22px}
+.game-review dl div{border-top:1px solid #142d3544;padding-top:8px;overflow-wrap:anywhere}
+.game-review dt{font:700 1rem var(--ui);letter-spacing:.04em;text-transform:uppercase}
+.game-review dd{margin:3px 0 0;font:600 clamp(18px,1.45vw,24px)/1.3 var(--ui)}

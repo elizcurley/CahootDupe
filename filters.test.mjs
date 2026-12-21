@@ -8,7 +8,7 @@ test('refresh handles count metadata, a removed form and changing selections',as
  const form={isConnected:true,elements:{key:{value:'test'},count:{value:10},topic:select(),collection:select(),difficulty:select()}};
  const status={};
  const api=async()=>Object.fromEntries([['eligibleCount',5],...['topic','collection','difficulty'].map(k=>[k,[{name:'A',count:3},{name:'B',count:2}]])]);
- const refresh=Function('$','api','notice',"const esc=String;let mode='casual', optionRequest=0;"+source.slice(source.indexOf('function filters('),source.indexOf('async function quickTV'))+';return refreshOptions')(s=>s==='#setupform'?form:status,api,s=>messages.push(s));
+ const refresh=Function('$','api','notice',"const updateGuide=()=>{},esc=String;let mode='casual', optionRequest=0;"+source.slice(source.indexOf('function filters('),source.indexOf('async function quickTV'))+';return refreshOptions')(s=>s==='#setupform'?form:status,api,s=>messages.push(s));
  await refresh();
  for(const name of ['collection','topic','difficulty','collection']){
    form.elements[name].value='A';await refresh();assert.equal(form.elements[name].value,'A');
@@ -22,7 +22,7 @@ test('refresh handles count metadata, a removed form and changing selections',as
 test('Tournament setup and estimate form honor saved and locked answers',()=>{
  const src=readFileSync(new URL('./app.js',import.meta.url),'utf8');
  let html;
- const ui=Function('frame',`let mode,adminKey=''; const esc=String,field=(label,x)=>x,reset=()=>{},btn=m=>m,meter=()=>'';
+ const ui=Function('frame',`let mode,adminKey=''; const $=()=>null,updateGuide=()=>{},esc=String,field=(label,x)=>x,reset=()=>{},btn=m=>m,meter=()=>'';
  ${src.slice(src.indexOf('function tournamentSetup'),src.indexOf('function home()'))}
  return {tournamentSetup,finale}`)(x=>html=x);
  ui.tournamentSetup();assert.match(html,/min="20".*value="40"/);
@@ -39,7 +39,7 @@ test('Category board preview, search, multiple picks, cancellation and specialty
  const box={setAttribute(){},querySelector:k=>elements[k]??=node(),querySelectorAll:()=>tabs,showModal(){this.open=true},close(){this.open=false}};
  const doc={body:node(),createElement:k=>k==='dialog'?box:node()};
  const api=async()=>['One','Two','Three'].map(name=>({name,count:4,levels:{Moderate:4}}));
- const open=Function('document','Option','api','filters','esc','mode','refreshOptions',src+';return openCards')(doc,class{constructor(label,value,d,selected){Object.assign(this,{value,selected})}},api,()=>({collection:'All',topic:'All'}),String,'casual',()=>{});
+ const open=Function('document','Option','api','filters','esc','mode','refreshOptions','const updateGuide=()=>{};'+src+';return openCards')(doc,class{constructor(label,value,d,selected){Object.assign(this,{value,selected})}},api,()=>({collection:'All',topic:'All'}),String,'casual',()=>{});
  const f={key:{value:'key'},collection:node(),topic:node(),bank:node()};
  await open({elements:f});
  const grid=elements['.card-grid'],search=elements.input;
@@ -52,4 +52,20 @@ test('Category board preview, search, multiple picks, cancellation and specialty
  await open({elements:f});elements['[data-cancel]'].onclick();assert.deepEqual(picks('topic'),['Three']);
  await open({id:'championship',elements:f});grid.children[1].onclick();elements['[data-apply]'].onclick();
  assert.deepEqual(picks('bank'),['Two']);
+});
+
+test('Live settings match all five modes and exclude credentials and inactive rules',()=>{
+ const src=readFileSync(new URL('./app.js',import.meta.url),'utf8');
+ const guide=Function(src.slice(src.indexOf('function setupGuide'),src.indexOf('function updateGuide'))+';return setupGuide')();
+ const f=Object.fromEntries(Object.entries({key:'PRIVATE',seconds:'30',reveal:'10',count:'0',difficulty:'All',intermissionEvery:'15',intermissionSeconds:'60',policy:'revisable'}).map(([k,value])=>[k,{value}]));
+ f.collection=f.topic={selectedOptions:[{value:'All'}]};f.preferUnplayed={checked:true};
+ const read=kind=>JSON.stringify(guide(f,kind));
+ assert.match(read('casual'),/Continuous marathon/);assert.match(read('casual'),/60s every 15/);
+ f.scoring={value:'speed'};f.advance={value:'auto'};
+ assert.match(read('host'),/First answer locks/);assert.match(read('host'),/Automatic after reveal/);
+ delete f.scoring;delete f.advance;
+ Object.assign(f,{format:{value:'points'},count:{value:'40'},mercy:{checked:true},progression:{value:'balanced'},bank:{value:''},lives:{value:'3'}});
+ assert.match(read('tournament'),/4-point lead/);assert.doesNotMatch(read('tournament'),/PRIVATE/);
+ f.format.value='standing';assert.match(read('tournament'),/Starting lives/);assert.doesNotMatch(read('tournament'),/Mercy/);
+ f.format.value='bracket';assert.match(read('tournament'),/3 questions per matchup/);assert.doesNotMatch(read('tournament'),/Starting lives|Mercy|Balanced/);
 });

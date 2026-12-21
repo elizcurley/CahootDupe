@@ -45,7 +45,7 @@ async function openCards(form){
       grid.append(card);
     }
     mark();summary();
-    if(!grid.children.length)preview.textContent=search.value?'No matching cards.':'No eligible questions for these filters.';
+    if(!grid.children.length)preview.textContent=search.value?'No matching cards.':tournament?'No specialty banks yet. Add tournament-only questions in Question bank to get started.':'No eligible questions for these filters.';
   }
   async function load(field){
     kind=field;
@@ -75,6 +75,7 @@ async function openCards(form){
       }
       refreshOptions();
     }
+    updateGuide(form);
     box.close();
   };
   box.onclose=()=>box.remove();

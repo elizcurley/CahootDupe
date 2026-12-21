@@ -32,6 +32,50 @@ function releaseTVScreen() {
 
 document.addEventListener('visibilitychange', keepTVAwake);
 function reset(){releaseTVScreen();clearInterval(poller);clearInterval(clock);clearInterval(roomClock);clearTimeout(reconnect);if(socket){socket.onclose=null;socket.close();socket=null}poller=clock=roomClock=null;roomState=null;signature='';document.body.classList.remove('player')}
+function setupGuide(f,kind){
+ const names={casual:'Casual TV',host:'Multiplayer',points:'Points Championship',standing:'Last Player Standing',bracket:'Head-to-head bracket'};
+ const descriptions={
+ casual:'Play along on the TV without phones or scores. Answers appear automatically. Set the question count to zero to keep playing through the shift.',
+ host:'Players join on their phones and compete on a shared leaderboard. Choose whether speed counts and who advances the game after each reveal.',
+ points:'Each correct answer earns one point. An unbeatable lead wins early. Tied leaders play up to three overtime questions, then closest estimate wins.',
+ standing:'A wrong or missed answer costs one life. If everyone would be eliminated, the group gets a fresh question. At the limit, most lives wins. A closest estimate breaks ties.',
+ bracket:'Players draw random opponents and play three questions per matchup. Winners advance, with byes when needed. A closest estimate breaks ties.'
+ };
+ const tournament=!!f.format,format=tournament?f.format.value:kind;
+ const speed=f.scoring?.value==='speed',automatic=f.advance?.value==='auto';
+ const details=[],add=(name,value)=>details.push([name,value]);
+ const list=k=>Array.from(f[k].selectedOptions,o=>o.value==='All'?'All eligible':o.value).join(', ')||'All eligible';
+ const count=f.count.value;
+ if(tournament)add('Specialty bank',f.bank.value||'Choose a specialty bank to play');
+ else{
+   add('Collections',list('collection'));add('Topics',list('topic'));add('Difficulty',f.difficulty.value);
+   add('Question order',f.preferUnplayed.checked?'Less-played first':'Random');
+ }
+ add('Length',format==='bracket'?'3 questions per matchup':count===''?'Enter a count':Number(count)===0?(format==='casual'?'Continuous marathon':'Entire eligible pool'):(tournament?'':'Up to ')+count+(format==='points'?' regulation questions':format==='standing'?' regular questions plus a reserve':' questions'));
+ add('Timing',(f.seconds.value||'?')+'s to answer · '+(f.reveal.value||'?')+'s reveal');
+ if(format==='casual'){
+   add('Breaks',Number(f.intermissionEvery.value)?(f.intermissionSeconds.value||'?')+'s every '+f.intermissionEvery.value+' questions':'Off');
+ }else{
+   add('Answers',speed||f.policy.value==='immediate'?'First answer locks':'Change until time runs out');
+   add('Next question',automatic?'Automatic after reveal':'Host advances after standings');
+   if(format==='host')add('Scoring',speed?'Accuracy + speed · up to 1,000 points':'Accuracy only · 1,000 per correct answer');
+ }
+ if(tournament){
+   if(format!=='bracket')add('Fan → Contender → Specialist → Champion',f.progression.value==='advanced'?'Advanced · 10% / 20% / 30% / 40%':'Balanced · 25% each');
+   if(format==='standing')add('Starting lives',f.lives.value||'Choose lives');
+   if(format==='points')add('Mercy rule',f.mercy.checked?'4-point lead in Champion after at least 20 rounds':'Off');
+   add('Estimate ties','Earlier join wins · missing estimates rank last');
+ }
+ return {title:names[format],description:descriptions[format],details};
+}
+function updateGuide(form){
+ if(!form?.querySelector?.('.game-review'))return;
+ const f=form.elements;
+ if(f.scoring)f.policy.disabled=f.scoring.value==='speed';
+ const {title,description,details}=setupGuide(f,mode);
+ form.querySelector('.mode-intro').textContent=description;
+ form.querySelector('.game-review').innerHTML='<h3>'+esc(title)+' · Settings</h3><dl>'+details.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
+}
 function tournamentInfo(s){
  const t=s.tournament;
  if(!t?.format)return '';
@@ -48,7 +92,7 @@ function drawBoard(t){
 function tournamentSetup(){
   reset();mode='tournament';
   frame(`${btn('← Home','home')}<h2>Tournament</h2>
-    <form class="setup" id="championship">
+    <form class="setup" id="championship"><p class="wide mode-intro"></p>
     ${field('Format','<select name="format"><option value="points">Points Championship</option><option value="standing">Last Player Standing</option><option value="bracket">Head-to-head bracket</option></select>')}
     <label class="field" style="display:none" hidden>Starting lives<input type="number" name="lives" value="3" min="1" max="10" disabled></label>
     ${field('Host or admin key',`<input type="password" name="key" required value="${esc(adminKey)}">`)}
@@ -60,8 +104,9 @@ function tournamentSetup(){
     ${field('Question seconds','<input type="number" name="seconds" min="5" max="180" required value="30">')}
     ${field('Reveal seconds','<input type="number" name="reveal" min="3" max="60" required value="10">')}
     <label><input type="checkbox" name="mercy"> Four-point mercy in Champion tier after at least 20 total rounds</label>
-    <button class="primary">Open tournament lobby</button></form>
-    <p id="format-help">Each bank also needs three overtime questions and one numerical estimate. The host advances after standings.</p>`,'',true);
+    <p class="wide small" id="format-help">Choose a dedicated tournament bank with three overtime questions and one estimate.</p>
+    <section class="wide game-review" aria-live="polite"></section><button class="primary wide">Open tournament lobby</button></form>`,'',true);
+  updateGuide($('#championship'));
 }
 function finale(s,controls){
   const open=s.phase==='question',can=s.me?.eligible&&!s.paused&&!s.me.locked;
@@ -70,9 +115,9 @@ function finale(s,controls){
   ${open&&s.me?.choice!=null?'<p>Saved · '+esc(s.me.choice)+'</p>':''}
   ${meter(s.remaining,open?s.seconds:s.revealSeconds)}${controls}`,'lobby',true);
 }
-function home(){reset();mode='home';history.replaceState({},'',location.pathname);frame(`<div class="brand"><h1><span class="house">Midtown House</span><br><span class="trivia">Trivia</span></h1><div class="rule">✦</div><p class="kicker">A little knowledge goes a long way</p></div><div class="modegrid"><div class="mode tvmode"><span class="kicker" style="color:var(--petrol)">The everyday show</span><strong>Casual TV</strong><span>Continuous trivia. No host or phones required.</span><div class="modeactions">${btn('Start TV','quick-tv',true)}${btn('Settings','setup-casual')}</div></div><button class="mode" data-action="setup-host"><span class="kicker" style="color:var(--petrol)">Special event / Live competition</span><strong>Multiplayer</strong><span>Gather your people and put your knowledge to the test.</span></button></div><div class="homefoot">${btn('Tournament','tournament',true)}${btn('Join or rejoin','join')}${btn('Question bank','admin')}</div>`,'home',true)}
+function home(){reset();mode='home';history.replaceState({},'',location.pathname);frame(`<div class="brand"><h1><span class="house">Midtown House</span><br><span class="trivia">Trivia</span></h1><div class="rule">✦</div><p class="kicker">A little knowledge goes a long way</p></div><div class="modegrid"><div class="mode tvmode"><span class="kicker" style="color:var(--petrol)">The everyday show</span><strong>Casual TV</strong><span>Continuous trivia. No host or phones required.</span><div class="modeactions">${btn('Start TV','quick-tv',true)}${btn('Settings','setup-casual')}</div></div><button class="mode" data-action="setup-host"><span class="kicker" style="color:var(--petrol)">Special event / Live competition</span><strong>Multiplayer</strong><span>Gather your people and put your knowledge to the test.</span></button><button class="mode tournament-strip" data-action="tournament"><strong>Tournament</strong><span>Points Championship · Last Player Standing · Head-to-head bracket</span></button></div><div class="homefoot">${btn('Join or rejoin','join')}${btn('Question bank','admin')}</div>`,'home',true)}
 const opts=(arr,val)=>arr.map(x=>`<option ${x===val?'selected':''}>${esc(x)}</option>`).join('');const field=(label,html,wide=false)=>`<label class="field ${wide?'wide':''}"><span>${label}</span>${html}</label>`;
-function setup(kind){reset();mode=kind;const c=kind==='casual',saved=c?tvConfig():{};frame(`<div class="toolbar">${btn('← Home','home')}</div><h2>${c?'Casual TV':'Host a game'}</h2><form class="setup" id="setupform"><button type="button" class="primary wide" data-action="browse-cards">✦ Browse collections & topics</button>${field('Collection',multiFilter('collection',saved.collection))}${field('Topic',multiFilter('topic',saved.topic))}${field('Difficulty',`<select name="difficulty">${opts([...new Set(['All',saved.difficulty||'All'])],saved.difficulty)}</select>`)}${field('Number of questions (0 = marathon)',`<input name="count" type="number" min="0" max="10000" value="${saved.count??(c?0:20)}" required>`)}${field('Question time (seconds)',`<input name="seconds" type="number" min="5" max="180" value="${saved.seconds??(c?45:30)}" required>`)}${field('Reveal time (seconds)',`<input name="reveal" type="number" min="3" max="60" value="${saved.reveal??10}" required>`)}${c?field('Questions between breaks (0 = off)',`<input name="intermissionEvery" type="number" min="0" max="1000" value="${saved.intermissionEvery??15}">`)+field('Break length (seconds)',`<input name="intermissionSeconds" type="number" min="5" max="300" value="${saved.intermissionSeconds??60}">`):field('Scoring','<select name="scoring"><option value="accuracy">Accuracy only</option><option value="speed">Accuracy + speed</option></select>')}${c?'':field('After reveal','<select name="advance"><option value="auto">Automatically play next question</option><option value="manual">Wait for host</option></select>')+field('Accuracy-only answers','<select name="policy"><option value="immediate">Lock first answer</option><option value="revisable">Allow changes until answers close</option></select>')}${field('Host / TV key',`<input name="key" type="password" value="${esc(adminKey)}" required>`,true)}<label class="check wide"><input name="preferUnplayed" type="checkbox" ${saved.preferUnplayed===false?'':'checked'}> Prioritize less-played questions</label><p class="small wide" id="availability">Enter your host key for eligible counts. Use the board to pick multiple categories.</p><button class="primary wide" type="submit">${c?'Save settings & begin TV':'Create room'}</button></form>`,'',true);refreshOptions()}
+function setup(kind){reset();mode=kind;const c=kind==='casual',saved=c?tvConfig():{};frame(`<div class="toolbar">${btn('← Home','home')}</div><h2>${c?'Casual TV':'Host a game'}</h2><form class="setup" id="setupform"><p class="wide mode-intro"></p><button type="button" class="primary wide" data-action="browse-cards">✦ Browse collections & topics</button>${field('Collection',multiFilter('collection',saved.collection))}${field('Topic',multiFilter('topic',saved.topic))}${field('Difficulty',`<select name="difficulty">${opts([...new Set(['All',saved.difficulty||'All'])],saved.difficulty)}</select>`)}${field('Number of questions (0 = marathon)',`<input name="count" type="number" min="0" max="10000" value="${saved.count??(c?0:20)}" required>`)}${field('Question time (seconds)',`<input name="seconds" type="number" min="5" max="180" value="${saved.seconds??(c?45:30)}" required>`)}${field('Reveal time (seconds)',`<input name="reveal" type="number" min="3" max="60" value="${saved.reveal??10}" required>`)}${c?field('Questions between breaks (0 = off)',`<input name="intermissionEvery" type="number" min="0" max="1000" value="${saved.intermissionEvery??15}">`)+field('Break length (seconds)',`<input name="intermissionSeconds" type="number" min="5" max="300" value="${saved.intermissionSeconds??60}">`):field('Scoring','<select name="scoring"><option value="accuracy">Accuracy only</option><option value="speed">Accuracy + speed</option></select>')}${c?'':field('After reveal','<select name="advance"><option value="auto">Automatically play next question</option><option value="manual">Wait for host</option></select>')+field('Accuracy-only answers','<select name="policy"><option value="immediate">Lock first answer</option><option value="revisable">Allow changes until answers close</option></select>')}${field('Host / TV key',`<input name="key" type="password" value="${esc(adminKey)}" required>`,true)}<label class="check wide"><input name="preferUnplayed" type="checkbox" ${saved.preferUnplayed===false?'':'checked'}> Prioritize less-played questions</label><p class="small wide" id="availability">Enter your host key for eligible counts. Use the board to pick multiple categories.</p><section class="wide game-review" aria-live="polite"></section><button class="primary wide" type="submit">${c?'Save settings & begin TV':'Create room'}</button></form>`,'',true);updateGuide($('#setupform'));refreshOptions()}
 function readLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function writeLocal(key,val){try{localStorage.setItem(key,JSON.stringify(val))}catch{}}
 function tvConfig(){return {...{collection:'All',difficulty:'All',count:0,seconds:45,reveal:10,intermissionEvery:15,intermissionSeconds:60,preferUnplayed:true,verifiedOnly:true},...readLocal('midtown-tv-config',{}),verifiedOnly:true}}
@@ -107,6 +152,7 @@ async function refreshOptions(){
       if(select.selectedOptions.length!==values.length){select.value='All';stale=true}
     }
     if(stale){notice('Unavailable selection cleared. Check your filters.');return refreshOptions()}
+    updateGuide(form);
     const n=result.eligibleCount;
     $('#availability').textContent=n ? n+' eligible questions'+(Number(form.elements.count.value)>n?' · game limited to available questions':'')+' · Use the board to pick multiple categories.' : 'No eligible questions. Clear filters or check mode eligibility in Question bank.';
   }catch(e){if(seq===optionRequest && form.isConnected)notice(e.message)}
@@ -220,14 +266,7 @@ app.addEventListener('change',e=>{
   if(e.target.closest('#bulkform')||e.target.closest('#importform'))clearPreview();
   if(e.target.closest('#bulkform') && e.target.name==='field')bulkValue();
 });
-app.addEventListener('change',e=>{
- if(e.target.name!=='format'||e.target.form?.id!=='championship')return;
- const f=e.target.form.elements,kind=e.target.value;
- for(const [key,disabled] of Object.entries({mercy:kind!=='points',lives:kind!=='standing',progression:kind==='bracket',count:kind==='bracket'})){
-   f[key].disabled=disabled;f[key].closest('label').hidden=disabled;f[key].closest('label').style.display=disabled?'none':'';
- }
- $('#format-help').textContent=kind==='standing'?'Add one reserve and one estimate. Most lives wins at the question limit, with an estimate for ties.':kind==='bracket'?'Each stage needs three regular questions and one estimate. For five to eight players, load nine regular questions and three estimates.':'Add three overtime questions and one estimate.';
-});
+
 app.addEventListener('submit',async e=>{
   if(e.target.id!=='bulkform')return;
   e.preventDefault();
@@ -260,6 +299,9 @@ app.addEventListener('change',e=>{
    f[key].disabled=disabled;f[key].closest('label').hidden=disabled;f[key].closest('label').style.display=disabled?'none':'';
  }
  $('#format-help').textContent=kind==='standing'?'Add one reserve and one estimate. Most lives wins at the question limit, with an estimate for ties.':kind==='bracket'?'Each stage needs three regular questions and one estimate. For five to eight players, load nine regular questions and three estimates.':'Add three overtime questions and one estimate.';
+});
+for(const event of ['change','input'])app.addEventListener(event,e=>{
+ if(['setupform','championship'].includes(e.target.form?.id)&&e.target.name!=='key')updateGuide(e.target.form);
 });
 app.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));try{if(f.id==='championship'){
  adminKey=d.key;delete d.key;sessionStorage.setItem('adminKey',adminKey);
